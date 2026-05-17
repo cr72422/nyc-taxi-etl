@@ -1,0 +1,62 @@
+# prefect.yaml — Deployment configuration
+# Run: prefect deploy --all
+
+name: nyc-taxi-etl
+prefect-version: "3.0.0"
+
+# Build and push Docker image
+build:
+  - prefect_docker.deployments.steps.build_docker_image:
+      id: build-image
+      requires: prefect-docker>=0.4.0
+      image_name: nyc-taxi-etl
+      tag: latest
+      dockerfile: auto
+
+push: []  # local pool — no registry needed for dev
+
+pull:
+  - prefect.deployments.steps.set_working_directory:
+      directory: /app
+
+deployments:
+
+  # ── Full pipeline (all 3 flows) ─────────────────────────────────────────
+  - name: full-pipeline-daily
+    version: "1.0"
+    entrypoint: main.py:full_pipeline
+    work_pool:
+      name: local-pool
+    schedule:
+      cron: "0 6 * * *"   # runs every day at 6am
+      timezone: "Asia/Kolkata"
+    description: "Full NYC Taxi ETL — Ingest + Transform + Report"
+
+  # ── Ingest only ──────────────────────────────────────────────────────────
+  - name: ingest-only
+    version: "1.0"
+    entrypoint: flows/ingest_flow.py:ingest_flow
+    work_pool:
+      name: local-pool
+    schedule:
+      cron: "0 5 * * *"
+    parameters:
+      url: "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet"
+
+  # ── Transform only ───────────────────────────────────────────────────────
+  - name: transform-only
+    version: "1.0"
+    entrypoint: flows/transform_flow.py:transform_flow
+    work_pool:
+      name: local-pool
+    schedule:
+      cron: "30 5 * * *"   # 30 mins after ingest
+
+  # ── Report only ──────────────────────────────────────────────────────────
+  - name: report-only
+    version: "1.0"
+    entrypoint: flows/report_flow.py:report_flow
+    work_pool:
+      name: local-pool
+    schedule:
+      cron: "0 8 * * *"   # morning report

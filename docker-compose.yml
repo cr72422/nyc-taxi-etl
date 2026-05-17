@@ -1,0 +1,61 @@
+version: "3.9"
+
+services:
+
+  # ── PostgreSQL ────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15
+    container_name: etl-postgres
+    environment:
+      POSTGRES_USER: etl
+      POSTGRES_PASSWORD: etl
+      POSTGRES_DB: nyc_taxi
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./init_db.sql:/docker-entrypoint-initdb.d/init_db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U etl"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - etl-network
+
+  # ── Prefect Server (UI at http://localhost:4200) ──────────────────────────
+  prefect-server:
+    image: prefecthq/prefect:3-latest
+    container_name: prefect-server
+    ports:
+      - "4200:4200"
+    command: prefect server start --host 0.0.0.0
+    environment:
+      - PREFECT_UI_ENABLED=true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - etl-network
+
+  # ── Prefect Worker ────────────────────────────────────────────────────────
+  prefect-worker:
+    build: .
+    container_name: prefect-worker
+    command: prefect worker start --pool local-pool
+    environment:
+      - PREFECT_API_URL=http://prefect-server:4200/api
+      - DATABASE_URL=postgresql://etl:etl@postgres:5432/nyc_taxi
+    depends_on:
+      - prefect-server
+    volumes:
+      - .:/app
+    networks:
+      - etl-network
+
+networks:
+  etl-network:
+    driver: bridge
+
+volumes:
+  pg_data:
